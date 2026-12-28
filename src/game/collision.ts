@@ -1,0 +1,659 @@
+import type { BarrierContact } from './barrier'
+import { crossingAt, crossingSpan, crossingWall } from './crossings'
+import {
+  guardrailAt,
+  RoadFrame,
+  type Roadway,
+  roadCoordinates,
+  roadLayout,
+  roadLevel,
+} from './road'
+import { clamp, SurfaceSample, type Vehicle, type World } from './world'
+
+export interface Footprint {
+  front: number
+  rear: number
+  halfWidth: number
+}
+
+export const obstacleMaterials = [
+  'car',
+  'tree',
+  'fence',
+  'wire',
+  'gate',
+  'rail',
+  'metal',
+  'pole',
+  'rock',
+  'masonry',
+  'bale',
+  'animal',
+  'water',
+] as const
+
+export type ObstacleMaterial = (typeof obstacleMaterials)[number]
+
+export interface SignPlate {
+  ground: number
+  low: number
+  alongX: number
+  alongS: number
+  sway: number
+}
+
+export interface Trunk {
+  x: number
+  s: number
+  radius: number
+  top: number
+  material: ObstacleMaterial
+  sign?: SignPlate
+  mass?: number
+  rise?: number
+}
+
+export interface Obstacle {
+  material: ObstacleMaterial
+  contacts: BarrierContact[]
+  penetration: number
+  normalX: number
+  normalS: number
+  glances: boolean
+  mass?: number
+  top?: number
+}
+
+export const footprints: Record<Vehicle, Footprint> = {
+  touring: { front: 2.12, rear: 2.01, halfWidth: 0.85 },
+  roadster: { front: 2.12, rear: 2.03, halfWidth: 0.85 },
+  motorcycle: { front: 1.04, rear: 1.12, halfWidth: 0.38 },
+  bus: { front: 4.5, rear: 4.88, halfWidth: 1.18 },
+  pickup: { front: 2.68, rear: 2.79, halfWidth: 1.04 },
+  hatchback: { front: 1.89, rear: 1.85, halfWidth: 0.88 },
+  supercar: { front: 2.23, rear: 2.2, halfWidth: 1.01 },
+}
+
+export function railFaces(roadway: Roadway) {
+  return { inner: roadway.railOffset - 0.02, outer: roadway.railOffset + 0.12 }
+}
+export const railTerminal = { reach: 2.6, sink: 0.47, flare: 0.25 } as const
+
+export function railEnd(world: World, s: number, side: number) {
+  if (guardrailAt(world, s, side)) return 0
+  const span = roadLayout.railSegmentLength
+  const behind = s - Math.floor(s / span) * span
+  const ahead = Math.ceil(s / span) * span - s
+  let past = Number.POSITIVE_INFINITY
+  if (guardrailAt(world, s - span, side)) past = behind
+  if (guardrailAt(world, s + span, side)) past = Math.min(past, ahead)
+  return past <= railTerminal.reach ? past : null
+}
+
+export function barrierFace(world: World, s: number, side: number) {
+  const site = crossingAt(world, s, 8)
+  if (site && crossingSpan(site, s)) return crossingWall(world, site).offset - 0.02
+  return railAt(world, s, side) ? railFaces(world.roadway).inner : null
+}
+
+export function railAt(world: World, s: number, side: number) {
+  return railEnd(world, s, side) !== null
+}
+export const trunkSize = { base: 0.25, canopyShare: 0.02 }
+const outlineSpacing = 1.5
+
+export function trunkRadius(canopyWidth: number) {
+  return trunkSize.base + canopyWidth * trunkSize.canopyShare
+}
+
+const outlines = new WeakMap<Footprint, { localX: number; localS: number }[]>()
+
+export function outlineOf(footprint: Footprint) {
+  let points = outlines.get(footprint)
+  if (!points) {
+    points = outline(footprint)
+    outlines.set(footprint, points)
+  }
+  return points
+}
+
+export function outline(footprint: Footprint) {
+  const length = footprint.front + footprint.rear
+  const segments = Math.max(1, Math.ceil(length / outlineSpacing))
+  const points: { localX: number; localS: number }[] = []
+  for (let index = 0; index <= segments; index++) {
+    const localS = footprint.front - (index / segments) * length
+    for (const side of [-1, 1]) points.push({ localX: side * footprint.halfWidth, localS })
+  }
+  return points
+}
+
+export interface Place {
+  x: number
+  s: number
+  yaw: number
+}
+
+interface Pose extends Place {
+  before?: Place
+  y?: number
+  pitch?: number
+  roll?: number
+}
+
+export const clearance = { underbody: 0.15, ground: 0.5, railStep: 0.3, ride: 1.2 }
+export const mound = { spread: 1.15 }
+
+export function rideable(trunk: Trunk, wheelRadius: number) {
+  return trunk.rise !== undefined && trunk.rise <= wheelRadius * clearance.ride
+}
+
+export const underbody = { felt: 0.01, full: 0.12, loss: 1.4, shake: 0.9, tread: 0.12 }
+
+export const floorClearance: Record<Vehicle, number> = {
+  touring: 0.14,
+  roadster: 0.12,
+  motorcycle: 0.16,
+  bus: 0.2,
+  pickup: 0.23,
+  hatchback: 0.15,
+  supercar: 0.11,
+}
+
+export function underbodyExcess(
+  pose: Pose,
+  footprint: Footprint,
+  trunk: Trunk,
+  track: number,
+  floor: number,
+) {
+  if (trunk.rise === undefined) return 0
+  const cos = Math.cos(pose.yaw),
+    sin = Math.sin(pose.yaw)
+  const dx = trunk.x - pose.x,
+    ds = trunk.s - pose.s
+  const right = dx * cos + ds * sin
+  const forward = -dx * sin + ds * cos
+  if (Math.abs(right) + trunk.radius * mound.spread > track / 2 - underbody.tread) return 0
+  if (forward > footprint.front || forward < -footprint.rear) return 0
+  return Math.max(0, trunk.top - (bodyHeight(pose, right, forward) - clearance.underbody + floor))
+}
+
+export function moundAt(trunk: Trunk, x: number, s: number) {
+  const reach = trunk.radius * mound.spread
+  const dx = x - trunk.x
+  const ds = s - trunk.s
+  const share = 1 - (dx * dx + ds * ds) / (reach * reach)
+  if (share <= 0 || trunk.rise === undefined) return null
+  const lean = (-4 * trunk.rise * share) / (reach * reach)
+  return { lift: trunk.rise * share * share, slopeX: lean * dx, slopeS: lean * ds }
+}
+
+export function bodyHeight(pose: Pose, localX: number, localS: number) {
+  if (pose.y === undefined) return Number.NEGATIVE_INFINITY
+  const pitch = pose.pitch ?? 0
+  return (
+    pose.y +
+    clearance.underbody +
+    localS * Math.sin(pitch) +
+    localX * Math.sin(pose.roll ?? 0) * Math.cos(pitch)
+  )
+}
+
+class Spot {
+  x = 0
+  s = 0
+}
+
+const cornerSpot = new Spot()
+const cornerFrame = new RoadFrame()
+const cornerGround = new SurfaceSample()
+
+function toWorld(pose: Pose, localX: number, localS: number, into = new Spot()) {
+  const cos = Math.cos(pose.yaw),
+    sin = Math.sin(pose.yaw)
+  into.x = pose.x + localX * cos - localS * sin
+  into.s = pose.s + localX * sin + localS * cos
+  return into
+}
+
+export function railObstacles(world: World, pose: Pose, footprint: Footprint) {
+  const center = roadCoordinates(world, pose.x, pose.s, undefined, cornerFrame).distance
+  const obstacles: Obstacle[] = []
+  const rails = railFaces(world.roadway)
+  const site = crossingAt(world, pose.s, 8)
+  const wall = site ? crossingWall(world, site) : null
+  const outline = outlineOf(footprint)
+  const least = Math.min(rails.inner, wall ? wall.offset - 0.02 : rails.inner)
+  const most = Math.max(
+    rails.outer + railTerminal.flare,
+    wall ? wall.offset + wall.thickness : rails.outer,
+  )
+  for (let side = -1; side <= 1; side += 2) {
+    if (center * side > least && center * side < most) {
+      const head = railHeadOn(world, pose, footprint, center, side, site, wall)
+      if (head) {
+        obstacles.push(head)
+        continue
+      }
+    }
+    let deepest: Obstacle | null = null
+    let contacts: BarrierContact[] | null = null
+    for (const point of outline) {
+      const position = toWorld(pose, point.localX, point.localS, cornerSpot)
+      const frame = roadCoordinates(world, position.x, position.s, undefined, cornerFrame)
+      const spanned = site && wall && crossingSpan(site, frame.s)
+      const end = spanned ? 0 : railEnd(world, frame.s, side)
+      if (end === null) continue
+      const taper = end / railTerminal.reach
+      const inner = spanned ? wall.offset - 0.02 : rails.inner + railTerminal.flare * taper
+      const outer = spanned
+        ? wall.offset + wall.thickness
+        : rails.outer + railTerminal.flare * taper
+      const inside = center * side < inner
+      const outside = center * side > outer
+      if (!inside && !outside) continue
+      const across = frame.distance * side
+      const penetration = Math.min(inside ? across - inner : outer - across, clearance.railStep)
+      if (penetration < 0) continue
+      const top = spanned
+        ? frame.road.y + wall.height
+        : roadLevel(frame.road, side * world.roadway.railOffset, world.roadway) +
+          roadLayout.railHeight -
+          railTerminal.sink * taper
+      if (bodyHeight(pose, point.localX, point.localS) > top) continue
+      const direction = inside ? side : -side
+      const normalX = direction * Math.cos(frame.road.yaw),
+        normalS = direction * Math.sin(frame.road.yaw)
+      contacts ??= []
+      contacts.push({ localX: point.localX, localS: point.localS, normalX, normalS })
+      if (!deepest || penetration > deepest.penetration)
+        deepest = {
+          material: spanned ? wall.material : 'rail',
+          contacts,
+          penetration,
+          normalX,
+          normalS,
+          glances: true,
+          top,
+        }
+    }
+    if (deepest) obstacles.push(deepest)
+  }
+  return obstacles
+}
+
+function railHeadOn(
+  world: World,
+  pose: Pose,
+  footprint: Footprint,
+  center: number,
+  side: number,
+  site: ReturnType<typeof crossingAt>,
+  wall: ReturnType<typeof crossingWall> | null,
+): Obstacle | null {
+  const rails = railFaces(world.roadway)
+  let struck: Obstacle | null = null
+  for (let end = 1; end >= -1; end -= 2) {
+    const localS = end > 0 ? footprint.front : -footprint.rear
+    const position = toWorld(pose, 0, localS, cornerSpot)
+    const frame = roadCoordinates(world, position.x, position.s, undefined, cornerFrame)
+    const spanned = site && wall && crossingSpan(site, frame.s)
+    const past = spanned ? 0 : railEnd(world, frame.s, side)
+    if (past === null) continue
+    const taper = past / railTerminal.reach
+    const flare = railTerminal.flare * taper
+    const inner = spanned ? wall.offset - 0.02 : rails.inner + flare
+    const outer = spanned ? wall.offset + wall.thickness : rails.outer + flare
+    const across = frame.distance * side
+    if (across < inner || across > outer) continue
+    const top = spanned
+      ? frame.road.y + wall.height
+      : roadLevel(frame.road, side * world.roadway.railOffset, world.roadway) +
+        roadLayout.railHeight -
+        railTerminal.sink * taper
+    if (bodyHeight(pose, 0, localS) > top) continue
+    if (struck) {
+      const direction = center * side < (inner + outer) / 2 ? side : -side
+      const normalX = direction * Math.cos(frame.road.yaw)
+      const normalS = direction * Math.sin(frame.road.yaw)
+      return {
+        ...struck,
+        contacts: [{ localX: 0, localS: 0, normalX, normalS }],
+        penetration: clearance.railStep,
+        normalX,
+        normalS,
+      }
+    }
+    const normalX = -Math.sin(pose.yaw) * end
+    const normalS = Math.cos(pose.yaw) * end
+    struck = {
+      material: spanned ? wall.material : 'rail',
+      contacts: [{ localX: 0, localS, normalX, normalS }],
+      penetration: spanned
+        ? clearance.railStep
+        : Math.min(railTerminal.reach - past, clearance.railStep),
+      normalX,
+      normalS,
+      glances: false,
+      top,
+    }
+  }
+  return struck
+}
+
+export function separate(pose: { x: number; s: number }, obstacles: readonly Obstacle[]) {
+  let movedX = 0
+  let movedS = 0
+  for (const { normalX, normalS, penetration, glances } of obstacles) {
+    const clear = glances ? 0 : Math.min(0, movedX * normalX + movedS * normalS)
+    const push = Math.max(0, clear + penetration + 0.001)
+    pose.x -= normalX * push
+    pose.s -= normalS * push
+    if (glances) continue
+    movedX -= normalX * push
+    movedS -= normalS * push
+  }
+}
+
+export const boxSolidity = { radius: 0.35, pitch: 0.55 } as const
+
+export function boxCircles(width: number, depth: number, x = 0, z = 0) {
+  const radius = Math.min(boxSolidity.radius, width / 2, depth / 2)
+  const across = width / 2 - radius
+  const along = depth / 2 - radius
+  const columns = Math.max(1, Math.ceil((across * 2) / boxSolidity.pitch))
+  const rows = Math.max(1, Math.ceil((along * 2) / boxSolidity.pitch))
+  const circles: { x: number; z: number; radius: number }[] = []
+  if (Math.min(across, along) > radius) {
+    const core = Math.min(width, depth) / 2
+    const reachX = width / 2 - core
+    const reachZ = depth / 2 - core
+    const count = Math.ceil(Math.max(reachX, reachZ) / core)
+    for (let step = 0; step <= count; step++) {
+      const share = count ? (step / count) * 2 - 1 : 0
+      circles.push({ x: x + reachX * share, z: z + reachZ * share, radius: core })
+    }
+  }
+  for (let column = 0; column <= columns; column++) {
+    const at = x - across + (column / columns) * across * 2
+    circles.push({ x: at, z: z - along, radius })
+    if (along > 0) circles.push({ x: at, z: z + along, radius })
+  }
+  for (let row = 1; row < rows; row++) {
+    const at = z - along + (row / rows) * along * 2
+    circles.push({ x: x - across, z: at, radius })
+    if (across > 0) circles.push({ x: x + across, z: at, radius })
+  }
+  return circles
+}
+
+function localTo(place: Place, x: number, s: number) {
+  const cos = Math.cos(place.yaw)
+  const sin = Math.sin(place.yaw)
+  const dx = x - place.x
+  const ds = s - place.s
+  return { right: dx * cos + ds * sin, forward: -dx * sin + ds * cos }
+}
+
+export function entryFace(before: Place, now: Place, footprint: Footprint, x: number, s: number) {
+  const from = localTo(before, x, s)
+  const to = localTo(now, x, s)
+  const { front, rear, halfWidth } = footprint
+  const faces = [
+    { right: 1, forward: 0, start: from.right - halfWidth, end: to.right - halfWidth },
+    { right: -1, forward: 0, start: -from.right - halfWidth, end: -to.right - halfWidth },
+    { right: 0, forward: 1, start: from.forward - front, end: to.forward - front },
+    { right: 0, forward: -1, start: -from.forward - rear, end: -to.forward - rear },
+  ]
+  let last = -1
+  let entered: { right: number; forward: number; depth: number } | null = null
+  for (const { right, forward, start, end } of faces) {
+    if (start <= 0 || end > 0) continue
+    const at = start / (start - end)
+    if (at <= last) continue
+    last = at
+    entered = { right, forward, depth: -end }
+  }
+  return entered
+}
+
+export function trunkObstacle(pose: Pose, footprint: Footprint, trunk: Trunk): Obstacle | null {
+  const cos = Math.cos(pose.yaw),
+    sin = Math.sin(pose.yaw)
+  const dx = trunk.x - pose.x,
+    ds = trunk.s - pose.s
+  const right = dx * cos + ds * sin
+  const forward = -dx * sin + ds * cos
+  const reach = Math.max(footprint.front, footprint.rear) + footprint.halfWidth + trunk.radius
+  if (right * right + forward * forward > reach * reach) return null
+  const nearestX = Math.max(-footprint.halfWidth, Math.min(footprint.halfWidth, right))
+  const nearestS = Math.max(-footprint.rear, Math.min(footprint.front, forward))
+  if (bodyHeight(pose, nearestX, nearestS) > trunk.top) return null
+  let normalRight = right - nearestX
+  let normalForward = forward - nearestS
+  let gap = Math.hypot(normalRight, normalForward)
+  let contactX = nearestX,
+    contactS = nearestS
+  if (gap > 0) {
+    if (gap >= trunk.radius) return null
+    normalRight /= gap
+    normalForward /= gap
+  } else {
+    const exits = [
+      { depth: footprint.halfWidth - right, right: 1, forward: 0 },
+      { depth: footprint.halfWidth + right, right: -1, forward: 0 },
+      { depth: footprint.front - forward, right: 0, forward: 1 },
+      { depth: footprint.rear + forward, right: 0, forward: -1 },
+    ]
+    const exit =
+      (pose.before && entryFace(pose.before, pose, footprint, trunk.x, trunk.s)) ??
+      exits.reduce((best, candidate) => (candidate.depth < best.depth ? candidate : best))
+    normalRight = exit.right
+    normalForward = exit.forward
+    contactX = exit.right ? exit.right * footprint.halfWidth : right
+    contactS = exit.forward ? (exit.forward > 0 ? footprint.front : -footprint.rear) : forward
+    gap = -exit.depth
+  }
+  const normalX = normalRight * cos - normalForward * sin
+  const normalS = normalRight * sin + normalForward * cos
+  return {
+    material: trunk.material,
+    contacts: [{ localX: contactX, localS: contactS, normalX, normalS }],
+    penetration: trunk.radius - gap,
+    normalX,
+    normalS,
+    glances: false,
+    mass: trunk.mass,
+    top: trunk.top,
+  }
+}
+
+export type FenceMaterial = 'fence' | 'wire' | 'gate'
+
+export interface FenceSpan {
+  key: number
+  side: number
+  bay: number
+  ax: number
+  as: number
+  bx: number
+  bs: number
+  length: number
+  top: number
+  ground: number
+  material: FenceMaterial
+  gate: boolean
+  timber: boolean
+}
+
+export function fenceMaterial(material: ObstacleMaterial): material is FenceMaterial {
+  return material === 'fence' || material === 'wire' || material === 'gate'
+}
+
+export const fenceBody = { half: 0.07, step: 0.3 }
+
+const fencePost: Trunk = { x: 0, s: 0, radius: fenceBody.half, top: 0, material: 'fence' }
+
+export function fenceObstacle(pose: Pose, footprint: Footprint, span: FenceSpan): Obstacle | null {
+  const { half, step } = fenceBody
+  const length = span.length
+  const unitX = (span.bx - span.ax) / length
+  const unitS = (span.bs - span.as) / length
+  const fromX = pose.x - span.ax
+  const fromS = pose.s - span.as
+  const along = Math.max(0, Math.min(length, fromX * unitX + fromS * unitS))
+  const reach = Math.max(footprint.front, footprint.rear) + footprint.halfWidth + half
+  const nearX = fromX - along * unitX
+  const nearS = fromS - along * unitS
+  if (nearX * nearX + nearS * nearS > reach * reach) return null
+  fencePost.material = span.material
+  fencePost.top = span.top
+  for (let end = 0; end < 2; end++) {
+    fencePost.x = end ? span.bx : span.ax
+    fencePost.s = end ? span.bs : span.as
+    const post = trunkObstacle(pose, footprint, fencePost)
+    if (post) return post
+  }
+  const acrossX = -unitS
+  const acrossS = unitX
+  const facing = fromX * acrossX + fromS * acrossS >= 0 ? 1 : -1
+  const normalX = -facing * acrossX
+  const normalS = -facing * acrossS
+  const cos = Math.cos(pose.yaw)
+  const sin = Math.sin(pose.yaw)
+  let contacts: BarrierContact[] | null = null
+  let penetration = 0
+  for (const point of outlineOf(footprint)) {
+    const x = fromX + point.localX * cos - point.localS * sin
+    const s = fromS + point.localX * sin + point.localS * cos
+    const at = x * unitX + s * unitS
+    if (at < 0 || at > length) continue
+    const depth = half - (x * acrossX + s * acrossS) * facing
+    if (depth <= 0) continue
+    if (bodyHeight(pose, point.localX, point.localS) > span.top) continue
+    contacts ??= []
+    contacts.push({ localX: point.localX, localS: point.localS, normalX, normalS })
+    penetration = Math.max(penetration, Math.min(depth, step))
+  }
+  if (!contacts) return null
+  return { material: span.material, contacts, penetration, normalX, normalS, glances: true }
+}
+
+export const fenceSampling = { pitch: 0.7, pad: 0.12 }
+
+export function fenceSamples(span: FenceSpan, out: Trunk[]) {
+  const count = Math.max(1, Math.ceil(span.length / fenceSampling.pitch))
+  const radius = span.length / (2 * count) + fenceSampling.pad
+  for (let index = 0; index < count; index++) {
+    const share = (index + 0.5) / count
+    out.push({
+      x: span.ax + (span.bx - span.ax) * share,
+      s: span.as + (span.bs - span.as) * share,
+      radius,
+      top: span.top,
+      material: span.material,
+    })
+  }
+  return out
+}
+
+export function signObstacle(
+  pose: Pose,
+  footprint: Footprint,
+  trunk: Trunk,
+  roof: number,
+): Obstacle | null {
+  const { sign } = trunk
+  if (!sign || sign.ground + sign.low > (pose.y ?? sign.ground) + roof) return null
+  for (const side of [-1, 1]) {
+    const edge = trunkObstacle(pose, footprint, {
+      ...trunk,
+      x: trunk.x + sign.alongX * side,
+      s: trunk.s + sign.alongS * side,
+    })
+    if (edge) return edge
+  }
+  return null
+}
+
+export function plateOf(
+  yaw: number,
+  width: number,
+  ground: number,
+  low: number,
+  sway = 0,
+): SignPlate {
+  return {
+    ground,
+    low,
+    alongX: (Math.cos(yaw) * width) / 2,
+    alongS: (Math.sin(yaw) * width) / 2,
+    sway,
+  }
+}
+
+export function fenceContact(pose: Pose, obstacle: Obstacle) {
+  let localX = 0
+  let localS = 0
+  for (const contact of obstacle.contacts) {
+    localX += contact.localX
+    localS += contact.localS
+  }
+  const count = obstacle.contacts.length || 1
+  return toWorld(pose, localX / count, localS / count)
+}
+
+export const terrainBounds = {
+  waterLevel: 0,
+  wadeDepth: 0.6,
+  step: 0.25,
+  steep: 0.95,
+  slide: 0.02,
+}
+
+export function boundaryObstacle(world: World, pose: Pose, footprint: Footprint): Obstacle | null {
+  let contacts: BarrierContact[] | null = null
+  let deepest: Obstacle | null = null
+  for (const point of outlineOf(footprint)) {
+    const position = toWorld(pose, point.localX, point.localS, cornerSpot)
+    const ground = world.surface(position.x, position.s, pose.y, cornerGround)
+    if (ground.onRoad) continue
+    if (
+      bodyHeight(pose, point.localX, point.localS) - clearance.underbody >
+      ground.height + clearance.ground
+    )
+      continue
+    const depth = terrainBounds.waterLevel - terrainBounds.wadeDepth - ground.height
+    const gradient = Math.hypot(ground.slopeX, ground.slopeS)
+    const sheer = gradient - terrainBounds.steep
+    if (depth <= 0 && sheer <= 0) continue
+    const wall = depth <= 0
+    let normalX = Math.sign(position.x - world.road(position.s).x) || 1
+    let normalS = 0
+    if (gradient > 1e-3) {
+      normalX = ((wall ? 1 : -1) * ground.slopeX) / gradient
+      normalS = ((wall ? 1 : -1) * ground.slopeS) / gradient
+    }
+    const penetration = wall
+      ? Math.min(sheer * 0.05, terrainBounds.slide)
+      : Math.min(depth / Math.max(gradient, 0.05), terrainBounds.step)
+    contacts ??= []
+    contacts.push({ localX: point.localX, localS: point.localS, normalX, normalS })
+    if (!deepest || penetration > deepest.penetration)
+      deepest = {
+        material: wall ? 'rock' : 'water',
+        contacts,
+        penetration,
+        normalX,
+        normalS,
+        glances: true,
+      }
+  }
+  return deepest
+}
+
+export function wadingDrag(depth: number, speed: number) {
+  const immersion = clamp(depth / terrainBounds.wadeDepth, 0, 1.5)
+  return immersion * (0.4 * Math.abs(speed) + 0.12 * speed * speed)
+}

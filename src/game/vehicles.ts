@@ -1,0 +1,246 @@
+import type { Vehicle } from './world'
+
+export type Drivetrain = 'front' | 'rear' | 'all'
+
+export interface VehicleMetrics {
+  acceleration: number
+  reverse: number
+  reverseSpeed: number
+  jerk: number
+  brake: number
+  brakeReach: number
+  sideReach: number
+  driveReach: number
+  drag: number
+  rollingResistance: number
+  wheelbase: number
+  trackWidth: number
+  wheelRadius: number
+  mass: number
+  suspensionTravel: number
+  suspensionDamping: number
+  centerOfMassHeight: number
+  maxSpeed: number
+  limiter?: number
+  maxSteering: number
+  steeringSpeed: number
+  steeringAcceleration: number
+  steeringInterval: number
+  roadGrip: number
+  looseGrip: number
+  drivetrain: Drivetrain
+  brakeBias: number
+}
+export function yawInertia(metrics: VehicleMetrics) {
+  return (metrics.mass * ((metrics.wheelbase * 1.5) ** 2 + metrics.trackWidth ** 2)) / 12
+}
+
+export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
+  touring: {
+    acceleration: 4.65,
+    reverse: 9,
+    reverseSpeed: 9.5,
+    jerk: 48,
+    brake: 14,
+    brakeReach: 1,
+    sideReach: 1,
+    driveReach: 1,
+    drag: 0.000598,
+    rollingResistance: 0.0155,
+    wheelbase: 2.75,
+    trackWidth: 1.36,
+    wheelRadius: 0.342665,
+    mass: 1500,
+    suspensionTravel: 0.07,
+    suspensionDamping: 0.8,
+    centerOfMassHeight: 0.42,
+    maxSpeed: 60.6,
+    maxSteering: 0.68,
+    steeringSpeed: 1.57,
+    steeringAcceleration: 12,
+    steeringInterval: 1,
+    roadGrip: 1,
+    looseGrip: 1,
+    drivetrain: 'front',
+    brakeBias: 0.66,
+  },
+  roadster: {
+    acceleration: 9.22,
+    reverse: 11,
+    reverseSpeed: 10.5,
+    jerk: 48,
+    brake: 14,
+    brakeReach: 1,
+    sideReach: 1,
+    driveReach: 1,
+    drag: 0.000838,
+    rollingResistance: 0.04,
+    wheelbase: 2.4,
+    trackWidth: 1.36,
+    wheelRadius: 0.342665,
+    mass: 1100,
+    suspensionTravel: 0.07,
+    suspensionDamping: 0.8,
+    centerOfMassHeight: 0.4,
+    maxSpeed: 53,
+    maxSteering: 0.68,
+    steeringSpeed: 1.57,
+    steeringAcceleration: 12,
+    steeringInterval: 1,
+    roadGrip: 1,
+    looseGrip: 1,
+    drivetrain: 'rear',
+    brakeBias: 0.62,
+  },
+  motorcycle: {
+    acceleration: 11,
+    reverse: 5,
+    reverseSpeed: 5,
+    jerk: 48,
+    brake: 14,
+    brakeReach: 0.78,
+    sideReach: 1,
+    driveReach: 1,
+    drag: 0.001,
+    rollingResistance: 0.04,
+    wheelbase: 1.39,
+    trackWidth: 0,
+    wheelRadius: 0.26,
+    mass: 275,
+    suspensionTravel: 0.07,
+    suspensionDamping: 0.85,
+    centerOfMassHeight: 0.6,
+    maxSpeed: 53,
+    maxSteering: 0.4,
+    steeringSpeed: 1.57,
+    steeringAcceleration: 8,
+    steeringInterval: 0.8,
+    roadGrip: 1,
+    looseGrip: 1,
+    drivetrain: 'rear',
+    brakeBias: 0.7,
+  },
+  bus: {
+    acceleration: 6,
+    reverse: 8,
+    reverseSpeed: 4.5,
+    jerk: 6,
+    brake: 7.4,
+    brakeReach: 0.8,
+    sideReach: 1,
+    driveReach: 1,
+    drag: 0.002,
+    rollingResistance: 0.03,
+    wheelbase: 5.47,
+    trackWidth: 2.24,
+    wheelRadius: 0.3955,
+    mass: 9400,
+    suspensionTravel: 0.16,
+    suspensionDamping: 0.85,
+    centerOfMassHeight: 1.1,
+    maxSpeed: 32,
+    limiter: 100 / 3.6,
+    maxSteering: 0.65,
+    steeringSpeed: 0.45,
+    steeringAcceleration: 6,
+    steeringInterval: 2,
+    roadGrip: 1,
+    looseGrip: 1,
+    drivetrain: 'rear',
+    brakeBias: 0.6,
+  },
+  pickup: {
+    acceleration: 5.47,
+    reverse: 8.5,
+    reverseSpeed: 7,
+    jerk: 30,
+    brake: 13,
+    brakeReach: 1.1,
+    sideReach: 1,
+    driveReach: 1,
+    drag: 0.000829,
+    rollingResistance: 0.0168,
+    wheelbase: 3.2,
+    trackWidth: 1.62,
+    wheelRadius: 0.42,
+    mass: 2100,
+    suspensionTravel: 0.16,
+    suspensionDamping: 0.75,
+    centerOfMassHeight: 0.68,
+    maxSpeed: 47.2,
+    maxSteering: 0.62,
+    steeringSpeed: 1.2,
+    steeringAcceleration: 9,
+    steeringInterval: 1.3,
+    roadGrip: 0.9,
+    looseGrip: 1.4,
+    drivetrain: 'all',
+    brakeBias: 0.7,
+  },
+  hatchback: {
+    acceleration: 5.16,
+    reverse: 8.5,
+    reverseSpeed: 8.5,
+    jerk: 48,
+    brake: 14,
+    brakeReach: 1,
+    sideReach: 1,
+    driveReach: 1,
+    drag: 0.000645,
+    rollingResistance: 0.0144,
+    wheelbase: 2.3,
+    trackWidth: 1.38,
+    wheelRadius: 0.3,
+    mass: 1250,
+    suspensionTravel: 0.07,
+    suspensionDamping: 0.8,
+    centerOfMassHeight: 0.42,
+    maxSpeed: 51.9,
+    maxSteering: 0.72,
+    steeringSpeed: 2,
+    steeringAcceleration: 16,
+    steeringInterval: 0.8,
+    roadGrip: 1,
+    looseGrip: 1,
+    drivetrain: 'front',
+    brakeBias: 0.72,
+  },
+  supercar: {
+    acceleration: 18.24,
+    reverse: 14,
+    reverseSpeed: 11,
+    jerk: 70,
+    brake: 18,
+    brakeReach: 1,
+    sideReach: 1,
+    driveReach: 1,
+    drag: 0.0008,
+    rollingResistance: 0.04,
+    wheelbase: 2.6,
+    trackWidth: 1.62,
+    wheelRadius: 0.345,
+    mass: 1550,
+    suspensionTravel: 0.05,
+    suspensionDamping: 0.88,
+    centerOfMassHeight: 0.32,
+    maxSpeed: 70,
+    maxSteering: 0.6,
+    steeringSpeed: 1.8,
+    steeringAcceleration: 14,
+    steeringInterval: 0.85,
+    roadGrip: 1.1,
+    looseGrip: 0.9,
+    drivetrain: 'all',
+    brakeBias: 0.6,
+  },
+}
+export const vehicleNames: Record<Vehicle, string> = {
+  touring: 'MG5 CVT Core',
+  roadster: 'Roadster',
+  motorcycle: 'Motorcycle',
+  bus: 'Bus',
+  pickup: 'Trail pickup',
+  hatchback: 'City hatchback',
+  supercar: 'Supercar',
+}
+
