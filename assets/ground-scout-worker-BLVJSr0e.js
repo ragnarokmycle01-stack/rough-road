@@ -1,1 +1,0 @@
-import{a as e,o as t}from"./index-BpPNPDgS.js";var n=import.meta.url;if(typeof document>`u`&&typeof self<`u`){let n=self;n.onmessage=({data:r})=>{for(let i of t(r))n.postMessage(i,e(i));n.close()}}export{n as scoutAddress};

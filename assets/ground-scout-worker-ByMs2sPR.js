@@ -1,0 +1,1 @@
+import{n as e,t}from"./index-OKHVg2vx.js";var n=import.meta.url;if(typeof document>`u`&&typeof self<`u`){let n=self;n.onmessage=({data:r})=>{for(let i of e(r))n.postMessage(i,t(i));n.close()}}export{n as scoutAddress};
