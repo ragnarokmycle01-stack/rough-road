@@ -378,26 +378,27 @@ diffuseColor.a *= 1.0 + rainLit * ${rainBeam.thicken.toFixed(2)};`,
     this.snow.visible = this.falling.snow && !covered
     this.splashes?.cover(covered)
   }
-  setAppearance(settings: Settings, profile: AtmosphereProfile) {
+  setAppearance(settings: Settings, profile: AtmosphereProfile, flakes = Number(profile.snow)) {
     this.falling.rain = profile.wet
     this.falling.snow = profile.snow
     this.rain.visible = profile.wet
     this.snow.visible = profile.snow
-    this.rain.material.opacity = precipitationLayout.opacity * (1 - profile.night * 0.35)
+    this.snow.material.opacity = 0.85 * flakes
+    this.rain.material.opacity = profile.gloom * precipitationLayout.opacity * (1 - profile.night * 0.35)
     undevelop(this.rain.material.color.set(profile.horizon), profile.exposure).multiplyScalar(
       precipitationLayout.tint,
     )
     this.lampShare = rainBeam.day + (1 - rainBeam.day) * profile.dim ** 2
     const share =
-      (profile.downpour > 0.5 ? 1 : precipitationLayout.calm) / (settings.quality === 'low' ? 3 : 1)
+      THREE.MathUtils.lerp(precipitationLayout.calm, 1, profile.downpour) / (settings.quality === 'low' ? 3 : 1)
     this.rain.geometry.setDrawRange(0, Math.round(precipitationLayout.drops * share) * 6)
     this.snow.geometry.setDrawRange(0, Math.round(precipitationLayout.particles * share))
     const counts = splashLayout.counts
     const tier = counts[settings.quality] ?? counts.high
     this.splashes?.setAppearance(
-      profile.wet && !profile.snow ? tier * (profile.downpour > 0.5 ? 1 : splashLayout.drizzle) : 0,
+      profile.gloom * tier * THREE.MathUtils.lerp(splashLayout.drizzle, 1, profile.downpour),
       this.rain.material.color,
-      splashLayout.opacity * (1 - profile.night * 0.4),
+      profile.gloom * splashLayout.opacity * (1 - profile.night * 0.4),
     )
   }
   update(

@@ -217,7 +217,7 @@ void main() {
     this.frustumCulled = false
   }
 
-  setAppearance(profile: AtmosphereProfile) {
+  setAppearance(profile: AtmosphereProfile, flakes = Number(profile.snow)) {
     undevelop(skyUniforms.skyTop.value.set(profile.sky), profile.exposure)
     undevelop(skyUniforms.skyHorizon.value.set(profile.horizon), profile.exposure)
     undevelop(skyUniforms.skyCloudColor.value.set(profile.cloudColor), profile.exposure)
@@ -230,11 +230,9 @@ void main() {
     skyUniforms.skyHaze.value = Math.max(0, Math.min(1, (profile.fog - 0.0032) / 0.0048))
     skyUniforms.skyVeil.value = profile.veil
     skyUniforms.skyShroud.value = profile.shroud
+    const falling = profile.gloom + flakes
     skyUniforms.skyBreaks.value =
-      profile.downpour > 0.5
-        ? skyBreakShare.storm
-        : profile.wet || profile.snow
-          ? skyBreakShare.rain
-          : skyBreakShare.overcast
+      skyBreakShare.overcast * (1 - falling) +
+      skyBreakShare.rain * (falling - profile.downpour) + skyBreakShare.storm * profile.downpour
   }
 }

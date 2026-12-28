@@ -179,7 +179,8 @@ test('a storm is darker, wetter and foggier than rain', () => {
   expect(storm.wet).toBe(true)
   expect(storm.downpour).toBe(1)
   expect(rain.downpour).toBe(0)
-  expect(atmosphereProfile({ ...defaults, weather: 'storm', season: 'winter' }).snow).toBe(true)
+  expect(atmosphereProfile({ ...defaults, landscape: 'alpine', weather: 'storm', season: 'winter' }).snow).toBe(true)
+  expect(atmosphereProfile({ ...defaults, landscape: 'jungle', weather: 'storm', season: 'winter' }).wet).toBe(true)
   expect(atmosphereProfile({ ...stock, weather: 'storm', season: 'winter' }).wet).toBe(true)
 })
 

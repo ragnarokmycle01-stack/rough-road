@@ -606,7 +606,7 @@ void main() {
     if (this.mesh.material.uniforms.waterVeil)
       this.mesh.material.uniforms.waterVeil.value = profile.veil
     if (this.mesh.material.uniforms.waterRain)
-      this.mesh.material.uniforms.waterRain.value = profile.wet && !frozen ? 1 : 0
+      this.mesh.material.uniforms.waterRain.value = frozen ? 0 : profile.gloom
   }
   dispose() {
     this.shore?.dispose()

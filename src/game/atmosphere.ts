@@ -405,7 +405,7 @@ export function cycleStage(clock: number) {
   return { from: 'dawn' as DayPhase, to: 'dawn' as DayPhase, blend: 0 }
 }
 
-function mixProfiles(from: AtmosphereProfile, to: AtmosphereProfile, amount: number) {
+export function mixProfiles<P extends AtmosphereProfile>(from: P, to: P, amount: number) {
   const eased = amount * amount * (3 - 2 * amount)
   const mixed = { ...from }
   for (const key of Object.keys(from) as (keyof AtmosphereProfile)[]) {
@@ -478,10 +478,16 @@ export class Atmosphere {
     this.generator = new THREE.PMREMGenerator(renderer)
     this.width = coarse ? reflectionSize.coarse : reflectionSize.full
   }
+  adjustLevel(ambient: number) {
+    this.level = reflectionLevel(ambient, this.built)
+  }
   setAppearance(settings: Settings, profile: AtmosphereProfile) {
     const groundColor = fieldBounce(settings)
     const key = `${profile.sky}/${profile.horizon}/${profile.sun}/${profile.sunlight}/${profile.ambient}/${groundColor}/${profile.sunHeight}`
-    if (key === this.key && this.reflection) return this.reflection.texture
+    if (key === this.key && this.reflection) {
+      this.level = 1
+      return this.reflection.texture
+    }
     if (this.coarse && this.reflection) {
       this.level = reflectionLevel(profile.ambient, this.built)
       return this.reflection.texture

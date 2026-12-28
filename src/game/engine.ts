@@ -1,3 +1,4 @@
+import { LiveWeather } from './live-weather'
 import {Barangays} from './philippines'
 import * as THREE from 'three'
 import { carFlags } from '../rooms/car-frame'
@@ -108,7 +109,6 @@ import {
   textureDetail,
 } from './graphics'
 import { dropLight, meltSeconds, wiperLayout } from './grime'
-import { farMurk, farThin, farVeil } from './ground'
 import { groundLayout } from './ground-grid'
 import { GroundScatter } from './ground-scatter'
 import { railLook } from './guard-rail'
@@ -196,7 +196,7 @@ import { SimulationClock } from './simulation-clock'
 import { ScenicSky, skyUniforms } from './sky'
 import { HorizonTracer, horizonOpening, skyCover, skyline, skyVisibility } from './skyline'
 import { chooseTextures, slowLink } from './slow-link'
-import { snowCover, snowLies } from './snow'
+import { snowLies } from './snow'
 import { SoftwareAntialias } from './software-antialias'
 import { specimens } from './specimens'
 import { drawnParts, openDrive, SpareTime, sparePlan } from './start-order'
@@ -345,6 +345,7 @@ export class RoadEngine {
   redraw = false
   framePace = 1 / 60
   frameJitter = 0
+  private weatherBlend = new LiveWeather()
   dayClock = 0
   lifeClock = 0
   life: Life | null = null
@@ -1901,10 +1902,22 @@ export class RoadEngine {
       this.pilot.reset()
     const mouseChange = settings.mouseEnabled !== this.settings.mouseEnabled
     const cameraChange = settings.camera !== this.settings.camera
-    const environmentChange =
-      refresh ||
-      settings.daylight !== this.settings.daylight ||
-      settings.weather !== this.settings.weather
+    const environmentChange = refresh || settings.daylight !== this.settings.daylight
+    const weatherChange = settings.weather !== this.settings.weather
+    if (environmentChange) this.weatherBlend.finish()
+    else if (weatherChange && this.rendered && this.started) {
+      this.weatherBlend.begin()
+      this.lightning.next = stormFlash.shortest
+      if (!groundChange && (Object.keys(settings) as (keyof Settings)[]).every(
+        key => key === 'weather' || key === 'changingWeather' || settings[key] === this.settings[key]
+      )) {
+        this.settings = { ...settings }
+        this.world.settings = this.settings
+        this.world.film.advance(settings, 0)
+        this.redraw = true
+        return
+      }
+    }
     const chosenQuality = settings.quality !== this.settings.quality && !this.automatic
     this.redraw = true
     if ((environmentChange || chosenQuality) && this.rendered) this.crossfade.capture()
@@ -2346,13 +2359,13 @@ export class RoadEngine {
     this.car.group.add(this.lamps.group, this.wiperBlades.group)
   }
   applyLighting(drifting = false) {
-    const profile = atmosphereProfile(this.settings, this.dayClock)
+    const profile = this.weatherBlend.sample(this.settings, this.dayClock)
     this.lampDim = profile.dim
     this.water.setAppearance(this.settings, profile)
     this.sunHeight = profile.sunHeight
     this.aerial = profile
     this.mistAmount = mistFor(profile.mist, this.settings.landscape)
-    if (!drifting || this.dayClock - this.reflectionAt >= lightingPace.reflection) {
+    if (!this.weatherBlend.active && (!drifting || this.dayClock - this.reflectionAt >= lightingPace.reflection)) {
       this.reflectionAt = this.dayClock
       const environment = this.atmosphere.setAppearance(this.settings, profile)
       this.scene.environment = environment
@@ -2362,13 +2375,17 @@ export class RoadEngine {
       this.terrain.roadMaterial.envMap = environment
       this.terrain.railMaterial.envMap = environment
     }
-    this.precipitation.setAppearance(this.settings, profile)
+    if (this.weatherBlend.active) {
+      this.atmosphere.adjustLevel(profile.ambient)
+      this.scene.environmentIntensity = lightBalance.environment * this.atmosphere.level
+    }
+    this.precipitation.setAppearance(this.settings, profile, profile.flakes)
     const night = profile.night > 0.5
     this.dark = night
     this.wetRoad = profile.wet
-    const falling = profile.downpour > 0.5 ? 1 : wiperLayout.drizzle
-    this.rainfall = profile.wet ? falling : 0
-    this.snowfall = profile.snow ? falling : 0
+    const falling = THREE.MathUtils.lerp(wiperLayout.drizzle, 1, profile.downpour)
+    this.rainfall = profile.gloom * falling
+    this.snowfall = profile.flakes * falling
     this.workshop.grime.light.value = clamp(profile.ambient / dropLight.full, 0, 1)
     this.wake?.setLight(
       clamp(
@@ -2400,10 +2417,11 @@ export class RoadEngine {
     this.terrain.lightGround(profile.dim)
     setCloudSky(this.settings.weather, profile)
     this.terrain.light.setSun(profile.sunHeight)
-    this.cloudBase = cloudShade.value[0] ?? 0
+    this.cloudBase = profile.cloudShadow
+    cloudShade.value[0] = this.cloudBase
     this.minimap.dim = clamp(0.3 + (profile.ambient / daylight.sky) * 0.7, 0.5, 1)
     this.lightning.base = profile.fill
-    this.sky.setAppearance(profile)
+    this.sky.setAppearance(profile, profile.flakes)
     if (this.scene.fog instanceof THREE.FogExp2) {
       undevelop(this.scene.fog.color.set(profile.horizon), profile.exposure)
       this.skyDensity = profile.fog
@@ -2430,13 +2448,13 @@ export class RoadEngine {
     bounceTint(this.ambient.groundColor, this.groundField, this.groundShare, this.groundLevel)
     this.exposureBase = profile.exposure
     this.renderer.toneMappingExposure = profile.exposure * coveredExposure(this.shelter.seen)
-    const snow = snowCover(this.settings)
+    const snow = profile.frost
     this.terrain.grassMaterial.fieldUniforms.fieldFrost.value = snow
     this.terrain.grassMaterial.fieldUniforms.fieldVeil.value =
-      farVeil[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
+      profile.fieldVeil * (1 - clamp(profile.night, 0, 1))
     this.terrain.grassMaterial.fieldUniforms.fieldThin.value =
-      farThin[this.settings.weather] * (1 - clamp(profile.night, 0, 1))
-    this.terrain.grassMaterial.fieldUniforms.fieldMurk.value = farMurk[this.settings.weather]
+      profile.fieldThin * (1 - clamp(profile.night, 0, 1))
+    this.terrain.grassMaterial.fieldUniforms.fieldMurk.value = profile.fieldMurk
     this.terrain.grassMaterial.fieldUniforms.fieldNight.value = clamp(profile.night, 0, 1)
     this.terrain.roadSurface.uniforms.roadSnow.value = snow
     this.terrain.roadSurface.uniforms.roadGlossKept.value = night && !profile.wet ? moonGloss : 1
@@ -2448,7 +2466,8 @@ export class RoadEngine {
     const tarmac = dryTarmac(this.terrain.roadMaterial.color, this.settings.landscape, this.noon)
     if (profile.wet) {
       tarmacRatio(this.tarmacDrying, tarmac)
-      tarmac.set(tarmacTone.wet)
+      tarmac.lerp(this.wetAsphalt, profile.gloom)
+      this.tarmacDrying.lerp(this.neutralTint, 1 - profile.gloom)
     }
     this.terrain.roadSurface.setCondition(
       this.settings.roadWear,
@@ -2459,8 +2478,9 @@ export class RoadEngine {
       fieldTone(this.settings, 'gravel', '#a9a99b', '#b4bab8'),
       profile.wet ? this.tarmacDrying : null,
     )
+    this.terrain.roadSurface.uniforms.roadRain.value = profile.gloom
     this.terrain.roadMaterial.envMapIntensity =
-      (profile.wet ? wetLook.envWet : 0.2) * this.atmosphere.level
+      THREE.MathUtils.lerp(0.2, wetLook.envWet, profile.gloom) * this.atmosphere.level
     this.terrain.railMaterial.envMapIntensity = railLook.reflection * this.atmosphere.level
     this.weatherLamps = lampDemand(profile, this.settings.weather)
     nightfall.value = profile.dim
@@ -2475,6 +2495,8 @@ export class RoadEngine {
       this.signals.beam(this.lampLevel).level,
     )
   }
+  private wetAsphalt = new THREE.Color(tarmacTone.wet)
+  private neutralTint = new THREE.Color(0xffffff)
   private tarmacDrying = new THREE.Color()
   private lampAt = new THREE.Vector3()
   private lampAim = new THREE.Vector3()
@@ -2512,7 +2534,13 @@ export class RoadEngine {
       this.terrain.soak(film.look)
       this.terrain.roadSurface.uniforms.roadPuddleLevel.value = film.level
     }
-    if (
+    if (this.weatherBlend.active) {
+      this.weatherBlend.advance(dt)
+      if (!this.weatherBlend.active || this.dayClock - this.lightingAt >= 1 / 30) {
+        this.lightingAt = this.dayClock
+        this.applyLighting(this.weatherBlend.active)
+      }
+    } else if (
       this.settings.daylight === 'cycle' &&
       this.dayClock - this.lightingAt >= lightingPace.step
     ) {
@@ -2520,7 +2548,7 @@ export class RoadEngine {
       this.applyLighting(true)
     }
     const flash = this.lightning
-    if (this.settings.weather !== 'storm') {
+    if (this.settings.weather !== 'storm' || this.weatherBlend.active) {
       flash.flash = 0
       return
     }
@@ -2844,6 +2872,7 @@ export class RoadEngine {
     if (
       this.software &&
       this.controlsBlocked &&
+      !this.weatherBlend.active &&
       this.started &&
       settled &&
       this.rendered &&
@@ -3712,7 +3741,7 @@ export class RoadEngine {
       air.gloom = this.gloom
       pipeline.lensRain =
         this.wetRoad && this.view.motion && !this.workshop.session.active
-          ? (1 - this.shelter.camera) *
+          ? this.gloom * (1 - this.shelter.camera) *
             (this.viewMode() === 'cockpit'
               ? 1
               : this.viewMode() === 'bonnet' || this.viewMode() === 'door'
