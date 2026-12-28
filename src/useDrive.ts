@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { RoomControls } from './components/RoomSection'
 import type { SettingsTab } from './components/SettingsPanel'
 import { initial } from './drive-state'
 import { calloutTick } from './game/callout-sound'
@@ -26,9 +25,6 @@ import { decodeSpot, encodeSpot } from './game/share'
 import { meteredLink, slowLink, whenUnmetered } from './game/slow-link'
 import { rosterKey, VehicleHistory, vehicleRoster } from './game/vehicle-roster'
 import { defaults, type Settings } from './game/world'
-import { keepName, loadName } from './rooms/driver-name'
-import { newRoomCode, readRoomHash, roomHash } from './rooms/protocol'
-import type { RoomSession, RoomView } from './rooms/room-session'
 import { explainFailure, startWords } from './start-failure'
 import { TelemetryStore } from './telemetry'
 
@@ -59,7 +55,6 @@ async function keepLoaded(worker: ServiceWorker) {
 }
 
 const noteCard = 'note'
-const catchUpGap = 14
 
 export function useDrive() {
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -87,10 +82,7 @@ export function useDrive() {
   const settingsRef = useRef(settings)
   const rebuild = useRef<number | null>(null)
   const [callouts] = useState(() => new DrivingCallouts())
-  const room = useRef<RoomSession | null>(null)
-  const [roomView, setRoomView] = useState<RoomView | null>(null)
   const [placed, setPlaced] = useState(false)
-  const openingRoom = useRef(false)
   const applySettings = (changes: Partial<Settings>) => {
     const next = { ...settingsRef.current, ...changes }
     settingsRef.current = next
@@ -105,25 +97,23 @@ export function useDrive() {
         })
     } else live?.setSettings(next)
     setSettings(next)
-    room.current?.share(next)
     try {
       localStorage.setItem(
         'slow-voyage-settings',
-        JSON.stringify({ ...next, ...room.current?.solo }),
+        JSON.stringify(next),
       )
     } catch {}
   }
   const choose = (changes: Partial<Settings>) => {
-    const allowed = room.current?.permit(changes) ?? changes
-    if (allowed !== changes) announce('Only the host picks the journey here')
-    applySettings(allowed)
+    applySettings(changes)
   }
   const update = <K extends keyof Settings>(key: K, value: Settings[K]) => {
     if (key === 'quality') {
       markQualityChosen(storage())
       if (engine.current) engine.current.qualityChosen = true
     }
-    choose({ [key]: value })
+    if (key === 'weather') applySettings({ weather: value as Settings['weather'], changingWeather: false })
+    else choose({ [key]: value })
   }
   const cycleJourney = (direction: number) => {
     const next = nextJourney(settingsRef.current, direction)
@@ -167,7 +157,6 @@ export function useDrive() {
     update('autodriveMode', next)
   }
   const cycleDriveMode = () => update('driveMode', nextDriveMode(settingsRef.current.driveMode))
-  const refuseAuto = () => announce('The host turned autodrive off in this room')
   const teachStall = () => teach('stall', 'Engine stalled. Press I to restart')
   const adjustCruise = (direction: number) => {
     const speed = adjustCruiseSpeed(
@@ -249,90 +238,6 @@ export function useDrive() {
       .then(() => announce('Link to this spot copied.'))
       .catch(() => announce('The link is in your address bar.'))
   }
-  const enterRoom = async (code: string) => {
-    const { RoomSession } = await import('./rooms/room-session')
-    const session = new RoomSession(code, loadName(), settingsRef.current, {
-      onView: (view) => {
-        if (room.current === session) setRoomView(view)
-      },
-      onWorld: (world) => handlers.current.applySettings(world),
-      onNews: (words) => announce(words),
-      onEnd: (words) => {
-        if (room.current !== session) return
-        handlers.current.leaveRoom()
-        announce(words)
-      },
-    })
-    room.current = session
-    history.replaceState(null, '', roomHash(code))
-    return session
-  }
-  const leaveRoom = () => {
-    if (readRoomHash(location.hash))
-      history.replaceState(null, '', location.pathname + location.search)
-    const session = room.current
-    if (!session) return
-    room.current = null
-    if (engine.current) session.detach(engine.current)
-    session.close()
-    setRoomView(null)
-    const { traffic } = session.solo
-    if (traffic) handlers.current.applySettings({ traffic })
-  }
-  const inviteFriends = () => {
-    if (navigator.share && matchMedia('(pointer: coarse)').matches)
-      void navigator.share({ title: 'Drive with me', url: location.href }).catch(() => {})
-    else copyInvite()
-  }
-  const copyInvite = () =>
-    void navigator.clipboard
-      ?.writeText(location.href)
-      .then(() => announce('Invite link copied. Send it to your friends', 5000))
-      .catch(() => announce('The invite link is in your address bar'))
-  const joinRoom = async (code: string) => {
-    const session = await enterRoom(code)
-    const arrival = await session.arrival
-    if (room.current !== session) return null
-    if (!arrival) throw new Error('The room did not answer')
-    handlers.current.applySettings({ traffic: 'off' })
-    return { session, spot: arrival.spot }
-  }
-  const openRoom = async () => {
-    if (room.current || openingRoom.current) return
-    openingRoom.current = true
-    const code = newRoomCode()
-    history.replaceState(null, '', roomHash(code))
-    copyInvite()
-    try {
-      const joined = await joinRoom(code)
-      if (joined && engine.current) joined.session.attach(engine.current)
-    } catch {
-      leaveRoom()
-      announce('Rooms cannot be reached')
-    } finally {
-      openingRoom.current = false
-    }
-  }
-  const showFriends = () => {
-    setTab('friends')
-    setPanel(true)
-  }
-  const driveWithFriends = () => {
-    start()
-    showFriends()
-    void openRoom()
-  }
-  const renameDriver = (name: string) => {
-    keepName(name)
-    room.current?.rename(name)
-  }
-  const catchUp = (seat: number) => {
-    const instance = engine.current
-    const standing = room.current?.standing(seat)
-    if (!instance || !standing) return
-    instance.travelTo(Math.max(0, instance.physics.s + standing.ahead - catchUpGap))
-    setPanel(false)
-  }
   const fullscreen = () => {
     if (document.fullscreenElement)
       void document.exitFullscreen().catch(() => announce('Fullscreen is unavailable'))
@@ -352,7 +257,6 @@ export function useDrive() {
     cycleAssistance,
     cycleDriveMode,
     teachStall,
-    refuseAuto,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -363,8 +267,6 @@ export function useDrive() {
     leaveGarage,
     skipGarage,
     applySettings,
-    joinRoom,
-    leaveRoom,
   })
   handlers.current = {
     togglePhoto,
@@ -377,7 +279,6 @@ export function useDrive() {
     cycleAssistance,
     cycleDriveMode,
     teachStall,
-    refuseAuto,
     adjustCruise,
     toggleMouse,
     toggleMute,
@@ -388,8 +289,6 @@ export function useDrive() {
     leaveGarage,
     skipGarage,
     applySettings,
-    joinRoom,
-    leaveRoom,
   }
   const startingDistance = useRef(0)
   useLayoutEffect(() => {
@@ -409,39 +308,8 @@ export function useDrive() {
       if (press === 'Driving controls') setHelp(true)
       if (press === 'Mute sound' && loaded.volume) handlers.current.toggleMute()
     }
-    const code = readRoomHash(location.hash)
-    if (!code) {
-      setPlaced(true)
-      return
-    }
-    let gone = false
-    void Promise.resolve()
-      .then(() => (gone ? null : handlers.current.joinRoom(code)))
-      .then((joined) => {
-        if (joined && joined.spot !== null) startingDistance.current = joined.spot
-      })
-      .catch(() => {
-        if (gone) return
-        handlers.current.leaveRoom()
-        announce('The room cannot be reached', 6000)
-      })
-      .finally(() => {
-        if (!gone) setPlaced(true)
-      })
-    return () => {
-      gone = true
-      room.current?.close()
-      room.current = null
-    }
+    setPlaced(true)
   }, [announce])
-  useEffect(() => {
-    const follow = () => {
-      const code = readRoomHash(location.hash)
-      if (code && code !== room.current?.code) location.reload()
-    }
-    window.addEventListener('hashchange', follow)
-    return () => window.removeEventListener('hashchange', follow)
-  }, [])
   useEffect(() => {
     if (!canvas.current || !placed) return
     let rendered = false
@@ -465,7 +333,6 @@ export function useDrive() {
         Reflect.set(window, 'voyageCards', hudCards)
       }
       instance.travelTo(startingDistance.current)
-      room.current?.attach(instance)
       instance.onProgress = (fraction, stage) => setLoading({ fraction, stage })
       instance.workshop.onCustomize = (changes) => handlers.current.applySettings(changes)
       instance.qualityChosen = playerChoseQuality(storage())
@@ -503,7 +370,6 @@ export function useDrive() {
         if (action === 'autoMode') handlers.current.cycleAssistance()
         if (action === 'driveMode') handlers.current.cycleDriveMode()
         if (action === 'stalled') handlers.current.teachStall()
-        if (action === 'manualOnly') handlers.current.refuseAuto()
         if (action === 'cruiseUp') handlers.current.adjustCruise(1)
         if (action === 'cruiseDown') handlers.current.adjustCruise(-1)
         if (action === 'camera') handlers.current.cycleCamera()
@@ -628,26 +494,28 @@ export function useDrive() {
     if (!engine.current) return
     engine.current.setTouch(key, value)
   }
+  useEffect(() => {
+    if (!started || !settings.changingWeather) return
+    const fronts = ['clear','overcast','rain','storm','rain','overcast','fog','clear'] as const
+    let stage = Math.max(0, fronts.indexOf(settingsRef.current.weather))
+    let elapsed = 0
+    const tick = window.setInterval(() => {
+      const game = engine.current
+      if (!game || game.paused || document.hidden || game.workshop.session.active) return
+      if (++elapsed < [55,35,50,25,30,35,25,45][stage]!) return
+      elapsed = 0
+      stage = (stage+1)%fronts.length
+      const weather = fronts[stage]!
+      if (settingsRef.current.weather !== weather) {
+        handlers.current.applySettings({weather})
+        announce(({clear:'Sunshine and a light breeze',overcast:'Clouds rolling in',rain:'Showers',storm:'Thunderstorm',fog:'Mist ahead'})[weather])
+      }
+    },1000)
+    return () => clearInterval(tick)
+  }, [started,settings.changingWeather,announce])
   const horn = (held: boolean) => engine.current?.sound(held)
   const flash = (held: boolean) => engine.current?.flash(held)
-  const roomControls: RoomControls = {
-    view: roomView,
-    open: () => void openRoom(),
-    join: (code) => {
-      location.hash = roomHash(code)
-    },
-    invite: inviteFriends,
-    rename: renameDriver,
-    leave: leaveRoom,
-    standing: (seat) => room.current?.standing(seat) ?? null,
-    catchUp,
-    rule: (change) => room.current?.rule(change),
-    remove: (seat) => room.current?.remove(seat),
-  }
   return {
-    room: roomControls,
-    showFriends,
-    driveWithFriends,
     canvas,
     minimap,
     engine,

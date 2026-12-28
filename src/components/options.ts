@@ -60,7 +60,7 @@ export const weather = [
 export const roadWear = [
   { id: 'fresh', label: 'Freshly laid' },
   { id: 'worn', label: 'Well travelled' },
-  { id: 'broken', label: 'Potholed' },
+  { id: 'broken', label: 'Rough & muddy' },
 ] as const
 export const qualities = [
   { id: 'low', label: 'Easy on the engine' },

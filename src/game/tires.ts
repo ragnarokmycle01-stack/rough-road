@@ -1,3 +1,4 @@
+import { mudGrip } from './road-condition'
 import { gravityShare } from './aero'
 import { surfaceGrip } from './grip'
 import { snowLies } from './snow'
@@ -327,6 +328,7 @@ export function solveTires(
     const friction =
       surface *
       (wheel.onRoad ? residualGrip + (1 - residualGrip) * wheel.shelter : 1) *
+      (wheel.onRoad ? mudGrip(settings.roadWear, wheel.s, settings.weather === 'rain' || settings.weather === 'storm', wheel.shelter) : 1) *
       (wheel.grip ?? 1) *
       rubberGrip(wheel.heat, surface) *
       (wheel.onRoad ? loadedGrip(wheel.load, (wheel.front ? frontLoad : rearLoad) * abreast) : 1) *

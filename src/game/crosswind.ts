@@ -18,7 +18,7 @@ export const crosswind = {
     motorcycle: 0.6,
     bus: 3.1,
   } satisfies Record<Vehicle, number>,
-  wind: { clear: 0, overcast: 4, rain: 5, storm: 9, fog: 0 } satisfies Record<
+  wind: { clear: 2.8, overcast: 4.8, rain: 5, storm: 9, fog: 0 } satisfies Record<
     Settings['weather'],
     number
   >,

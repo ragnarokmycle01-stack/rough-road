@@ -1474,8 +1474,9 @@ export class Terrain {
             ? 1.4
             : weather === 'fog'
               ? 0.2
-              : 0.82
-    breeze.y = THREE.MathUtils.damp(breeze.y, strength, 0.9, Math.max(0, time - breeze.x))
+              : 1.2
+    const gust = 1 + 0.28 * Math.sin(time * 0.73) + 0.16 * Math.sin(time * 1.71)
+    breeze.y = THREE.MathUtils.damp(breeze.y, strength * gust, 0.9, Math.max(0, time - breeze.x))
     breeze.x = time
     this.roadSurface.update(this.world.bed, s)
     const light = this.quality === 'low'

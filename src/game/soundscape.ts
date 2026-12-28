@@ -146,7 +146,7 @@ export function wildlifeHours(daylight: Settings['daylight'], clock: number) {
 }
 
 const breezes: Record<Settings['weather'], number> = {
-  clear: 0.12,
+  clear: 0.23,
   overcast: 0.2,
   rain: 0.25,
   storm: 0.8,

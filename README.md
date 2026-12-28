@@ -8,4 +8,5 @@ This edition adapts [slow.voyage](https://github.com/KyzenDotSpace/slow.voyage) 
 
 ## GitHub Pages
 
-Use Bun 1.4.2. Run `bun install --ignore-scripts --frozen-lockfile`, then `bun run build:pages`. Serve the contents of dist at the site root on the gh-pages branch. Source is on main. The original server build is separate. Live rooms require a compatible WebSocket server and are unavailable on static hosting.
+Use Bun 1.4.2. Run `bun install --ignore-scripts --frozen-lockfile`, then `bun run build:pages`. Serve the contents of dist at the site root on the gh-pages branch. Source is on main. This release is single-player. Under Journey, choose changing or fixed weather. Under Road condition, Rough & muddy adds uneven clay patches that become slippery in rain.
+

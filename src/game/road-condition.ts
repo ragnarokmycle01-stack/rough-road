@@ -9,7 +9,7 @@ export const roadConditionLayout = {
   rows: 4096,
   columns: 48,
   behind: 540,
-  holeSpacing: 55,
+  holeSpacing: 38,
   repairSpacing: 90,
   remembered: 1024,
   potholeDepth: 0.07,
@@ -355,11 +355,21 @@ export function roadConditionAt(
   return into
 }
 
+export function mudAt(s: number) {
+  const wave = Math.sin(s * 2 * Math.PI / 173) + 0.43 * Math.sin(s * 2 * Math.PI / 71)
+  return band(wave, 0.48, 0.94)
+}
+
+export function mudGrip(wear: RoadWear, s: number, wet: boolean, shelter: number) {
+  return wear === 'broken' ? 1 - mudAt(s) * (wet ? 0.32 : 0.21) * (1 - shelter) : 1
+}
+
 export function potholeDepth(wear: RoadWear, bed: RoadBed, s: number, distance: number) {
   if (wear !== 'broken') return 0
   const { potholeDepth: depth, potholeEdge } = roadConditionLayout
   const { damage } = roadConditionAt(bed, s, distance, condition)
-  return band(damage, potholeEdge - 0.14, potholeEdge + 0.2) * depth
+  const rut = mudAt(s) * (0.011 + 0.006 * Math.sin(2.6*s + distance) + 0.004 * Math.sin(4.1*s))
+  return band(damage, potholeEdge - 0.14, potholeEdge + 0.2) * depth + rut
 }
 
 export function puddleLevel(weather: string) {

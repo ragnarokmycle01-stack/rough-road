@@ -1,3 +1,4 @@
+import { mudGrip } from './road-condition'
 import { glance, impactShare, leadingContact, resolveBarrierImpulse, wallGlance } from './barrier'
 import { brakeShare, heatBrakes } from './brakes'
 import { bodyFootprint, bodyFor } from './car-bodies'
@@ -280,7 +281,7 @@ export class CarPhysics {
     const { settings, film } = this.world
     const shelter = this.shelter
     const residual = film.gripFactor(settings.weather)
-    return surfaceGrip(settings, onRoad, sand, shelter) * (onRoad ? residual : 1)
+    return surfaceGrip(settings, onRoad, sand, shelter) * (onRoad ? residual * mudGrip(settings.roadWear, this.s, settings.weather === 'rain' || settings.weather === 'storm', shelter) : 1)
   }
   get tyreGrip() {
     let front = 0

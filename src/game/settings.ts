@@ -126,6 +126,7 @@ export function decodeSettings(stored: unknown): Settings {
         })
       }
     for (const key of [
+      'changingWeather',
       'onePedal',
       'laneCruise',
       'cinematicAutodrive',
@@ -192,6 +193,7 @@ export function loadSettings(
   try {
     const stored = JSON.parse(store?.getItem('slow-voyage-settings') ?? 'null')
     const settings = decodeSettings(stored)
+    if (stored?.changingWeather === undefined && stored?.roadWear === 'worn') settings.roadWear = 'broken'
     if (typeof stored?.rightHandDrive !== 'boolean') settings.rightHandDrive = drivesOnTheLeft()
     const chosen = playerChoseQuality(store) && typeof stored?.quality === 'string'
     return { ...settings, quality: chosen ? settings.quality : tier(), seed: fallback.seed }
@@ -199,3 +201,4 @@ export function loadSettings(
     return { ...fallback, quality: tier() }
   }
 }
+

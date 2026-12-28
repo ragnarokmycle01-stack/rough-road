@@ -99,6 +99,7 @@ export interface Settings {
   roadWidth: RoadWidth
   season: Season
   daylight: Daylight
+  changingWeather: boolean
   weather: Weather
   roadWear: RoadWear
   life: LifeLevel
@@ -151,8 +152,9 @@ export const defaults: Settings = {
   roadWidth: 'normal',
   season: 'summer',
   daylight: 'day',
+  changingWeather: true,
   weather: 'clear',
-  roadWear: 'worn',
+  roadWear: 'broken',
   life: 'lively',
   traffic: 'normal',
   blood: true,

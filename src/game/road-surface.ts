@@ -853,6 +853,11 @@ float roadStreakWet = roadWetness * mix(${fixed(wetLook.glintFilm)}, 1.0, roadSt
 float chipDetail = 1.0 - smoothstep(0.008,0.035,roadFoot);
 float roadChip = chipDetail > 0.0 ? fieldGrainAt(roadPosition * 63.0, vec2(0.0,63.0)) : 0.5;
 diffuseColor.rgb *= (0.81+0.38*roadGrit) * (1.0+(roadChip-0.5)*0.52*chipDetail);
+float mudWave = sin(6.2831853*(roadAlong/173.0+originCarry(-1.0/173.0))) + 0.43*sin(6.2831853*(roadAlong/71.0+originCarry(-1.0/71.0)));
+float mudMask = roadWear.y * roadOpen * smoothstep(0.43,0.93,mudWave+(roadVariation-0.5)*0.45+(roadSurfaceNoise-0.5)*0.35);
+vec3 clay = mix(vec3(0.255,0.121,0.048),vec3(0.095,0.043,0.019),roadWetness);
+clay *= (0.62 + 0.55*roadGrit + 0.31*roadVariation) * (1.0-0.38*roadTracks);
+diffuseColor.rgb = mix(diffuseColor.rgb,clay,mudMask*0.94);
 float roadIce = 0.0;
 float roadSlush = 0.0;
 if (roadSnow > 0.0) {
@@ -882,6 +887,7 @@ roughnessFactor = mix(roughnessFactor, 1.0, roadCreep);
 float surfaceWetness = smoothstep(0.25, 0.75, roadSurfaceNoise);
 roughnessFactor = mix(roughnessFactor, mix(${fixed(wetLook.filmRough[0])}, ${fixed(wetLook.filmRough[1])}, surfaceWetness), roadWetness);
 roughnessFactor = mix(roughnessFactor, mix(1.0, 0.5, roadWetness), roadDirt * 0.7);
+roughnessFactor = mix(roughnessFactor,0.79-0.43*roadWetness,mudMask);
 roughnessFactor = mix(roughnessFactor,0.29+0.16*roadVariation,roadIce);
 roughnessFactor = mix(roughnessFactor,0.83,roadSlush);
 roughnessFactor = mix(roughnessFactor, 0.07+roadGrit*0.09+roadRain*0.11, roadPuddle * (1.0 - ${fixed(wetLook.puddleImage.sheenKeep, 2)} * roadProbeLive));
@@ -898,6 +904,7 @@ ${
     : `float roadNear = 1.0 - smoothstep(14.0, 42.0, length(vViewPosition));
 if (roadRain > 0.0) roadRelief += roadRipple(roadPosition * 2.6 + 512.0 * originCarry(vec2(0.0, 2.6 / 512.0)), roadTime) * roadPuddle * roadNear * roadRain * ${wetLook.puddleImage.ripple.toFixed(4)};`
 }
+roadRelief += mudMask*((roadSurfaceNoise-0.5)*0.012-roadTracks*0.017);
 roadRelief += roadSlush * (0.012 + roadGrit * 0.006) + roadChip * chipDetail * 0.0008 - roadPath*roadWetness*0.002;
 vec2 roadTilt = vec2(dFdx(roadRelief), dFdy(roadRelief));
 normal = slightTilt(normal, roadTilt, faceDirection);`,
