@@ -417,7 +417,7 @@ export function useDrive() {
       if (!slowLink()) fill(worker, !metered)
       if (metered) waiting = whenUnmetered(() => fill(worker, true))
     }
-    if ('serviceWorker' in navigator && import.meta.env.PROD) {
+    if (location.hostname !== 'appassets.androidplatform.net' && 'serviceWorker' in navigator && import.meta.env.PROD) {
       void navigator.serviceWorker
         .register('./sw.js')
         .then(async (registration) => {

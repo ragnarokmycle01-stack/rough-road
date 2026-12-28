@@ -1,3 +1,4 @@
+import {Barangays} from './philippines'
 import * as THREE from 'three'
 import { carFlags } from '../rooms/car-frame'
 import { allArrived, expectArrival } from './arrivals'
@@ -348,6 +349,7 @@ export class RoadEngine {
   lifeClock = 0
   life: Life | null = null
   cast: Cast | null = null
+  barangays = new Barangays()
   traffic: Traffic | null = null
   friends: Friends | null = null
   trafficFetched: Promise<unknown> | null = null
@@ -883,6 +885,9 @@ export class RoadEngine {
       const canopy = this.terrain
       this.life.shadeAt = (x, s) => canopy.shadeAt(x, s)
       this.scene.add(this.life.group, this.cast.group)
+    }
+    this.scene.add(this.barangays.group)
+    {
       this.traffic = new Traffic(this.world)
       this.traffic.holdOncoming()
       this.scene.add(this.traffic.group)
@@ -1565,7 +1570,10 @@ export class RoadEngine {
   start(wanted: AssistanceMode = 'off') {
     const assistance = this.permitted(wanted)
     this.started = true
-    this.traffic?.holdOncoming(trafficLayout.quietStart)
+    if (this.settings.landscape==='jungle') {
+      this.traffic?.holdOncoming(0)
+      this.traffic?.reset(54)
+    } else this.traffic?.holdOncoming(trafficLayout.quietStart)
     this.physics.chillTyres(this.settings)
     this.assistance = assistance
     this.pilot.reset()
@@ -3429,6 +3437,7 @@ export class RoadEngine {
       !!this.warmth?.drawing &&
       this.settings.quality !== 'low' &&
       !!this.mirror?.due(this.mirrorCadence())
+    this.barangays.update(this.world,p.s)
     this.terrain.update(p.s, time / 1000, -this.camera.position.z, p.x)
     this.scatter?.update(p.x, p.s)
     this.sky.position.copy(this.camera.position)
@@ -3758,6 +3767,7 @@ export class RoadEngine {
     this.water.dispose()
     this.precipitation.dispose()
     this.life?.dispose()
+    this.barangays.dispose()
     this.traffic?.dispose()
     this.friends?.dispose()
     this.cast?.dispose()

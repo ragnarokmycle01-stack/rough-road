@@ -12,3 +12,8 @@ src/routeTree.gen.ts
 !.env.example
 __pycache__/
 .wrangler/
+
+android/build/
+*.apk
+*.p12
+*.jks

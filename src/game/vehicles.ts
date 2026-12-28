@@ -47,9 +47,9 @@ export const vehicleMetrics: Record<Vehicle, VehicleMetrics> = {
     driveReach: 1,
     drag: 0.000598,
     rollingResistance: 0.0155,
-    wheelbase: 2.75,
-    trackWidth: 1.36,
-    wheelRadius: 0.342665,
+    wheelbase: 2.68,
+    trackWidth: 1.545,
+    wheelRadius: 0.317,
     mass: 1500,
     suspensionTravel: 0.07,
     suspensionDamping: 0.8,
@@ -243,4 +243,3 @@ export const vehicleNames: Record<Vehicle, string> = {
   hatchback: 'City hatchback',
   supercar: 'Supercar',
 }
-

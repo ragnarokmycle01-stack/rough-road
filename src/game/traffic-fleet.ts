@@ -69,7 +69,7 @@ export const trafficDensity: Record<Landscape, TrafficDensity> = {
   forest: { oncoming: 3, same: 1.4, speed: 22 },
   canyon: { oncoming: 2, same: 1, speed: 25 },
   fjord: { oncoming: 2.5, same: 1.6, speed: 21 },
-  jungle: { oncoming: 3, same: 1.5, speed: 18 },
+  jungle: { oncoming: 6, same: 3, speed: 16 },
 }
 
 export const trafficLimits = { oncoming: [1, 6], same: [0.5, 3] } as const

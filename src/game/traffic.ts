@@ -1,3 +1,4 @@
+import {LocalTransit} from './philippines'
 import * as THREE from 'three'
 import type { Footprint, ObstacleMaterial, Trunk } from './collision'
 import { layShade, underbodyShadows } from './contact-shadow'
@@ -177,6 +178,7 @@ export function freshDetail(): Detail {
 }
 
 export interface TrafficCar {
+  transit?: number
   slot: number
   shape: number
   direction: 1 | -1
@@ -644,6 +646,8 @@ const seen = new THREE.Sphere()
 const calmTone = { head: 0, tail: 0, brake: 0, left: 0, right: 0 }
 
 export class Traffic {
+  local = new LocalTransit()
+  sequence = 0
   group = new THREE.Group()
   cars: TrafficCar[] = []
   shapes: TrafficShape[] = []
@@ -790,7 +794,7 @@ export class Traffic {
 
   reveal() {
     this.revealed = true
-    this.reset(trafficLayout.revealGap)
+    this.reset(this.world.settings.landscape==='jungle'?54:trafficLayout.revealGap)
   }
 
   reset(from: number = trafficLayout.firstGap) {
@@ -835,7 +839,9 @@ export class Traffic {
     const lane = laneOffset(this.world.roadway.lane, settings.rightHandDrive, direction)
     const drift = (roll() * 2 - 1) * trafficLayout.wander
     const [slow, fast] = trafficPace.spread
-    const desired = cruise * (slow + (fast - slow) * roll())
+    const pick = this.sequence++ % 8
+    const transit = settings.landscape === 'jungle' && pick%2===0 ? pick/2 : -1
+    const desired = Math.min(transit<0?Infinity:transit%2?10:15,cruise * (slow + (fast - slow) * roll()))
     const limit = cornerLimit(
       (at) => Math.abs(this.curvature(at)),
       s,
@@ -844,6 +850,7 @@ export class Traffic {
       this.lateral(wet),
     )
     const car: TrafficCar = {
+      transit,
       slot,
       shape,
       direction,
@@ -876,8 +883,8 @@ export class Traffic {
       lampAt: 0,
       lamp: -1,
       mainBeam: new AutoBeam(),
-      halfWidth: form?.halfWidth ?? 0.9,
-      halfLength: form?.halfLength ?? 2.2,
+      halfWidth: transit>=0 ? (transit%2?.84:.97) : form?.halfWidth ?? 0.9,
+      halfLength: transit>=0 ? (transit%2?1.23:2.58) : form?.halfLength ?? 2.2,
       x: 0,
       y: 0,
       along: s,
@@ -933,6 +940,13 @@ export class Traffic {
     rates: { oncoming: number; same: number; speed: number },
     wet: boolean,
   ) {
+    if(this.world.settings.landscape==='jungle' && rates.oncoming>0){
+      this.sequence=0
+      this.spawn(playerS+74,-1,rates.speed,wet)
+      this.sequence=2
+      this.spawn(playerS+55,1,rates.speed,wet)
+      this.fillFrom=154
+    }
     for (const [direction, rate] of [
       [-1, rates.oncoming],
       [1, rates.same],
@@ -1168,6 +1182,7 @@ export class Traffic {
   private draw(view: TrafficView) {
     const batch = this.batch
     if (!batch) return
+    this.local.start()
     const anchor = Math.round(view.player.s)
     this.group.position.z = -anchor
     const seat = roadCoordinates(this.world, view.player.x, view.player.s)
@@ -1220,7 +1235,10 @@ export class Traffic {
       const { left, right } = blinkers(car, view.clock + car.voice * 40)
       car.left = left
       car.right = right
-      this.dressCar(
+      if(car.transit!==undefined && car.transit>=0) {
+        for(let i=0;i<trafficLayout.parts;i++)batch.setVisibleAt(car.slot*trafficLayout.parts+i,false)
+        this.local.show(this.group,car.slot,car.transit,body)
+      } else this.dressCar(
         batch,
         car.slot * trafficLayout.parts,
         shape,
@@ -1531,6 +1549,7 @@ export class Traffic {
   }
 
   dispose() {
+    this.local.dispose()
     this.group.removeFromParent()
     this.batch?.dispose()
     this.look.material.dispose()

@@ -332,8 +332,7 @@ export function dressVehicle(
         if (!spec.body) holder.scale.setScalar(metrics.wheelRadius / Math.max(0.01, radius * scale))
         const caliper = shell.getObjectByName(wheel.node.name.replace('Wheel', 'Caliper'))
         if (caliper) spin.parent?.attach(caliper)
-        if (lean && spin.parent && spec.front.test(wheel.node.name))
-          spin.parent.position.x -= Math.sign(spin.parent.position.x) * tourerTrim.tuck
+
       }
       const plates = new Set<THREE.Material>()
       const tyres = new Set<THREE.Material>()
@@ -478,7 +477,7 @@ export function dressVehicle(
         mesh.removeFromParent()
         mesh.geometry.dispose()
       }
-      if (lean) fitMG5(shell, exterior, model.body, owned, nose)
+      if (lean) fitMG5(shell, exterior, model.body, owned, tails, heads)
       shadePaint(model, shell)
       const turning = vehicle === 'roadster' ? shell.getObjectByName('SteeringColumn') : null
       for (const material of mergeFinishes(exterior, {
@@ -499,4 +498,3 @@ export function dressVehicle(
   )
   return true
 }
-
